@@ -3,4 +3,8 @@
 !Cargo.lock
 !src/
 !src/**
+!packaging/
+!packaging/alpine/
+!packaging/alpine/config.toml
+!packaging/alpine/light-dns.initd
 !Dockerfile

@@ -1,10 +1,11 @@
+mod metrics;
 mod process;
 mod socket;
 
 use super::cli::Command;
 use crate::{config::Config, dns::server::DnsControl};
 use socket::{Listener, read_frame};
-use std::{io, path::PathBuf, time::Duration};
+use std::{io, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{io::AsyncWriteExt, net::UnixStream, task::JoinSet, time::timeout};
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
@@ -14,6 +15,7 @@ const MAX_CLIENTS: usize = 8;
 pub(super) struct ControlServer {
     listener: Listener,
     clients: JoinSet<()>,
+    metrics: Arc<metrics::Metrics>,
 }
 
 impl ControlServer {
@@ -21,18 +23,24 @@ impl ControlServer {
         Ok(Self {
             listener: Listener::bind(path).await?,
             clients: JoinSet::new(),
+            metrics: Arc::new(metrics::Metrics::default()),
         })
     }
 
     pub async fn run(&mut self, control: DnsControl, config: PathBuf) -> io::Result<()> {
+        let metrics = self.metrics.clone();
+        let sampler = metrics.run(control.clone());
+        tokio::pin!(sampler);
         loop {
             tokio::select! {
+                _ = &mut sampler => return Err(io::Error::other("collecte des mesures interrompue")),
                 accepted = self.listener.accept(), if self.clients.len() < MAX_CLIENTS => {
                     let mut stream = accepted?;
                     let control = control.clone();
                     let config = config.clone();
+                    let metrics = self.metrics.clone();
                     self.clients.spawn(async move {
-                        let result = timeout(COMMAND_TIMEOUT, execute(&mut stream, &control, config)).await;
+                        let result = timeout(COMMAND_TIMEOUT, execute(&mut stream, &control, &metrics, config)).await;
                         let result = match result {
                             Ok(result) => result,
                             Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, "commande expirée")),
@@ -58,10 +66,21 @@ impl ControlServer {
 async fn execute(
     stream: &mut UnixStream,
     control: &DnsControl,
+    metrics: &metrics::Metrics,
     config: PathBuf,
 ) -> io::Result<String> {
     let command = timeout(IO_TIMEOUT, read_frame(stream, 64)).await??;
     match command.as_slice() {
+        b"metrics enable\n" => {
+            metrics.enable().await;
+            Ok("collecte des mesures activée\n".into())
+        }
+        b"metrics disable\n" => {
+            metrics.disable().await;
+            Ok("collecte des mesures désactivée ; historique conservé\n".into())
+        }
+        b"metrics status\n" => metrics.status().await,
+        b"metrics export\n" => metrics.export().await,
         b"cache status\n" => {
             toml::to_string(&control.cache_status().await).map_err(io::Error::other)
         }
@@ -105,6 +124,10 @@ pub(super) async fn request(path: PathBuf, command: &Command) -> io::Result<Stri
         Command::ClearCache => b"cache clear\n".as_slice(),
         Command::Reload => b"reload\n".as_slice(),
         Command::Stats => b"stats\n".as_slice(),
+        Command::MetricsEnable => b"metrics enable\n".as_slice(),
+        Command::MetricsDisable => b"metrics disable\n".as_slice(),
+        Command::MetricsStatus => b"metrics status\n".as_slice(),
+        Command::MetricsExport => b"metrics export\n".as_slice(),
         Command::Health(false) => b"health\n".as_slice(),
         Command::Health(true) => b"health upstream\n".as_slice(),
         _ => {
@@ -117,7 +140,8 @@ pub(super) async fn request(path: PathBuf, command: &Command) -> io::Result<Stri
     timeout(COMMAND_TIMEOUT + IO_TIMEOUT, async {
         let mut stream = UnixStream::connect(&path).await.map_err(|error| io::Error::new(error.kind(), format!("connexion à {} : {error}. Vérifier que le service est démarré et la socket accessible ; utiliser --socket pour choisir une instance.", path.display())))?;
         stream.write_all(text).await?;
-        let response = socket::read_response(&mut stream, 16384).await?;
+        let max = if matches!(command, Command::MetricsExport) { metrics::MAX_EXPORT_BYTES + 3 } else { 16384 };
+        let response = socket::read_response(&mut stream, max as u64).await?;
         if let Some(body) = response.strip_prefix("OK\n") {
             Ok(body.to_owned())
         } else if let Some(error) = response.strip_prefix("ERR\n") {

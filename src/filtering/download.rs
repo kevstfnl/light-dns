@@ -11,38 +11,18 @@ use tokio::{
 
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
+#[path = "../../tests/filtering/redirects.rs"]
+mod redirects;
+
 pub(super) fn client(config: &FilteringConfig) -> io::Result<reqwest::Client> {
     reqwest::Client::builder()
         .timeout(config.download_timeout)
         .connect_timeout(config.download_timeout)
         .user_agent(concat!("light-dns/", env!("CARGO_PKG_VERSION")))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if let Some(error) = redirect_error(attempt.url(), attempt.previous()) {
-                return attempt.error(error);
-            }
-            attempt.follow()
-        }))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(io::Error::other)
-}
-
-pub(super) fn redirect_error(
-    url: &reqwest::Url,
-    previous: &[reqwest::Url],
-) -> Option<&'static str> {
-    if previous.len() >= 3 {
-        return Some("trop de redirections");
-    }
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return Some("redirection hors HTTP(S) refusée");
-    }
-    if previous.iter().any(|url| url.scheme() == "https") && url.scheme() != "https" {
-        return Some("redirection HTTPS vers HTTP refusée");
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return Some("identifiants dans la redirection refusés");
-    }
-    None
 }
 
 pub(super) async fn fetch(client: &reqwest::Client, url: &str, max: usize) -> io::Result<String> {
@@ -54,6 +34,13 @@ pub(super) async fn fetch(client: &reqwest::Client, url: &str, max: usize) -> io
         .map_err(|error| io::Error::other(error.without_url()))?
         .error_for_status()
         .map_err(|error| io::Error::other(error.without_url()))?;
+    // Reqwest ne traite pas les 3xx comme des erreurs. Ne pas publier leur corps
+    // comme une liste valide : l'opérateur doit configurer l'URL finale.
+    if response.status().is_redirection() {
+        return Err(io::Error::other(
+            "redirection de liste refusée : configurer l'URL finale",
+        ));
+    }
     if response
         .content_length()
         .is_some_and(|size| size > max as u64)

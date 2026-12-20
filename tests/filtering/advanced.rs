@@ -1,5 +1,8 @@
 use super::*;
-use hickory_proto::rr::{RData, Record, RecordType, rdata::CNAME};
+use hickory_proto::rr::{
+    RData, Record, RecordType,
+    rdata::{AAAA, CNAME},
+};
 use tokio::net::TcpStream;
 
 #[tokio::test]
@@ -113,6 +116,156 @@ fn cname_answer(request: &Message) -> Message {
         RData::CNAME(CNAME(Name::from_ascii("unrelated-block.test.").unwrap())),
     ));
     response
+}
+
+#[tokio::test]
+async fn security_cname_uses_the_requested_record_type() -> TestResult {
+    let directory = TestDirectory::new()?;
+    let (mut config, _default) = TestServer::config(&directory).await?;
+    let upstream = Upstream::start(cname_answer, cname_answer).await?;
+    config.dns.upstreams = vec![upstream.address];
+    let path = directory.0.join("block.txt");
+    tokio::fs::write(&path, "||tracker.test^$dnstype=A\n").await?;
+    config.filtering.blocklists = vec![path];
+    let (mut server, address) = bind(config).await?;
+    let response = udp(address, &query("alias.test.")?).await?.0;
+    server.shutdown_gracefully().await?;
+    assert_eq!(response.response_code, ResponseCode::NXDomain);
+    assert!(response.answers.is_empty());
+    assert_eq!(server.cache_stats().await.entries, 0);
+    Ok(())
+}
+
+fn typed_cname_answer(request: &Message) -> Message {
+    let mut response = cname_answer(request);
+    if request.queries[0].query_type() == RecordType::AAAA {
+        response.answers[1].data = RData::AAAA(AAAA("2001:db8::10".parse().unwrap()));
+    }
+    // Chaîne volontairement désordonnée, liée à la question par deux alias.
+    response.answers[0].name = Name::from_ascii("middle.test.").unwrap();
+    response.answers.push(Record::from_rdata(
+        request.queries[0].name().clone(),
+        120,
+        RData::CNAME(CNAME(Name::from_ascii("middle.test.").unwrap())),
+    ));
+    response
+}
+
+#[tokio::test]
+async fn security_typed_cname_chains_preserve_types_and_exceptions_over_udp_tcp() -> TestResult {
+    for (rules, kind, expected) in [
+        (
+            "||tracker.test^$dnstype=A\n",
+            RecordType::A,
+            ResponseCode::NXDomain,
+        ),
+        (
+            "||tracker.test^$dnstype=AAAA\n",
+            RecordType::AAAA,
+            ResponseCode::NXDomain,
+        ),
+        (
+            "||tracker.test^$dnstype=A\n",
+            RecordType::AAAA,
+            ResponseCode::NoError,
+        ),
+        (
+            "||tracker.test^$dnstype=AAAA\n",
+            RecordType::A,
+            ResponseCode::NoError,
+        ),
+        (
+            "||tracker.test^$dnstype=~CNAME\n",
+            RecordType::A,
+            ResponseCode::NXDomain,
+        ),
+        (
+            "||tracker.test^$dnstype=~A|~CNAME\n",
+            RecordType::A,
+            ResponseCode::NoError,
+        ),
+        (
+            "||tracker.test^$dnstype=CNAME\n",
+            RecordType::AAAA,
+            ResponseCode::NXDomain,
+        ),
+        (
+            "||tracker.test^$dnstype=A\n@@||tracker.test^$dnstype=A\n",
+            RecordType::A,
+            ResponseCode::NoError,
+        ),
+        (
+            "||tracker.test^$dnstype=AAAA\n@@||alias.test^$dnstype=AAAA\n",
+            RecordType::AAAA,
+            ResponseCode::NoError,
+        ),
+    ] {
+        let directory = TestDirectory::new()?;
+        let (mut config, _default) = TestServer::config(&directory).await?;
+        let upstream = Upstream::start(typed_cname_answer, typed_cname_answer).await?;
+        config.dns.upstreams = vec![upstream.address];
+        let path = directory.0.join("block.txt");
+        tokio::fs::write(&path, format!("unrelated-block.test\n{rules}")).await?;
+        config.filtering.blocklists = vec![path];
+        let (mut server, address) = bind(config).await?;
+        let mut request = query("alias.test.")?;
+        request.queries[0].query_type = kind;
+        let udp = udp(address, &request).await?.0;
+        let mut stream = TcpStream::connect(address).await?;
+        write_tcp(&mut stream, &request).await?;
+        let tcp = read_tcp(&mut stream).await?;
+        for response in [udp, tcp] {
+            assert_eq!(response.response_code, expected, "{rules} {kind}");
+            if expected == ResponseCode::NXDomain {
+                assert!(response.answers.is_empty());
+                assert!(!response.authentic_data);
+            }
+        }
+        if expected == ResponseCode::NXDomain {
+            assert_eq!(server.cache_stats().await.entries, 0);
+        }
+        server.shutdown_gracefully().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn security_typed_cname_rechecks_cached_answers_after_filter_updates() -> TestResult {
+    let directory = TestDirectory::new()?;
+    let (mut config, _default) = TestServer::config(&directory).await?;
+    let upstream = Upstream::start(typed_cname_answer, typed_cname_answer).await?;
+    config.dns.upstreams = vec![upstream.address];
+    let path = directory.0.join("block.txt");
+    tokio::fs::write(&path, "unrelated-block.test\n").await?;
+    config.filtering.blocklists = vec![path.clone()];
+    config.filtering.update_interval = Duration::from_secs(1);
+    let (mut server, address) = bind(config).await?;
+    for kind in [RecordType::A, RecordType::AAAA] {
+        let mut request = query("alias.test.")?;
+        request.queries[0].query_type = kind;
+        assert_eq!(
+            udp(address, &request).await?.0.response_code,
+            ResponseCode::NoError
+        );
+    }
+    assert_eq!(server.control().stats().await.forwarded, 2);
+    tokio::fs::write(
+        &path,
+        "unrelated-block.test\n||tracker.test^$dnstype=A|AAAA\n",
+    )
+    .await?;
+    wait_for_code(address, "alias.test.", ResponseCode::NXDomain).await?;
+    let mut request = query("alias.test.")?;
+    request.queries[0].query_type = RecordType::AAAA;
+    let mut stream = TcpStream::connect(address).await?;
+    write_tcp(&mut stream, &request).await?;
+    assert_eq!(
+        read_tcp(&mut stream).await?.response_code,
+        ResponseCode::NXDomain
+    );
+    assert_eq!(server.control().stats().await.forwarded, 2);
+    server.shutdown_gracefully().await?;
+    Ok(())
 }
 
 #[tokio::test]

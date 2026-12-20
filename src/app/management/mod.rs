@@ -1,4 +1,5 @@
 //! Alpine lifecycle operations. Never called by the DNS request path.
+mod directories;
 mod releases;
 
 use super::{cli::Command, control};
@@ -277,6 +278,35 @@ impl System {
         Ok(())
     }
 
+    fn service_owner(&self) -> Result<(rustix::fs::Uid, rustix::fs::Gid)> {
+        // Les fixtures utilisent leurs véritables UID/GID : fchown/fchmod restent
+        // réels, sans exiger root ni toucher aux comptes du système hôte.
+        #[cfg(test)]
+        if self.tools.is_some() {
+            let metadata = fs::metadata(&self.root)?;
+            return Ok((
+                rustix::fs::Uid::from_raw(metadata.uid()),
+                rustix::fs::Gid::from_raw(metadata.gid()),
+            ));
+        }
+        Ok((
+            rustix::fs::Uid::from_raw(self.service_id("-u")?),
+            rustix::fs::Gid::from_raw(self.service_id("-g")?),
+        ))
+    }
+
+    fn service_id(&self, flag: &str) -> Result<u32> {
+        let output = self.output("id", &[flag, "light-dns"])?;
+        if !output.status.success() {
+            return Err("Identité du compte light-dns indisponible".into());
+        }
+        let value = String::from_utf8(output.stdout)?.trim().parse::<u32>()?;
+        if value == 0 {
+            return Err("Identité root refusée pour les données du service".into());
+        }
+        Ok(value)
+    }
+
     fn capability(&self, binary: &Path) -> Result<()> {
         let config = Config::load_from(&self.path(CONFIG))?;
         let threshold =
@@ -375,25 +405,8 @@ impl System {
         }
         Config::load_from(&self.path(CONFIG))?;
         self.account()?;
-        for (p, mode) in [
-            ("/var/lib/light-dns", "0750"),
-            ("/var/lib/light-dns/filters", "0700"),
-            ("/run/light-dns", "0700"),
-        ] {
-            let path = self.path(p);
-            fs::create_dir_all(&path)?;
-            self.command(
-                "chown",
-                &[
-                    "light-dns:light-dns",
-                    path.to_str().ok_or("Chemin UTF-8 requis")?,
-                ],
-            )?;
-            fs::set_permissions(
-                path,
-                fs::Permissions::from_mode(u32::from_str_radix(mode, 8)?),
-            )?;
-        }
+        let (uid, gid) = self.service_owner()?;
+        directories::prepare(&self.root, uid, gid)?;
         let first = !self.path(BIN).exists();
         let j = Journal {
             binary: !first,
@@ -557,14 +570,14 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
 
-    struct Fixture(System);
+    pub(super) struct Fixture(pub(super) System);
     impl Drop for Fixture {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0.root);
         }
     }
     impl Fixture {
-        fn new() -> Result<Self> {
+        pub(super) fn new() -> Result<Self> {
             let directory = releases::test_directory()?;
             let root = directory;
             let tools = root.join("tools");
@@ -644,6 +657,58 @@ esac
         }
     }
 
+    #[test]
+    fn service_ids_use_the_real_command_path_and_reject_invalid_outputs() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let command = fixture.0.root.join("tools/id");
+        for flag in ["-u", "-g"] {
+            for (output, status, expected) in [
+                ("101", 0, Some(101)),
+                ("  65432  ", 0, Some(65432)),
+                ("0", 0, None),
+                ("", 0, None),
+                ("light-dns", 0, None),
+                ("-1", 0, None),
+                ("4294967296", 0, None),
+                ("101 102", 0, None),
+                ("101", 1, None),
+            ] {
+                fs::write(
+                    &command,
+                    format!(
+                        "#!/bin/sh\n[ \"$*\" = '{flag} light-dns' ] || exit 99\nprintf '%s\\n' '{output}'\nexit {status}\n"
+                    ),
+                )?;
+                let result = fixture.0.service_id(flag);
+                match expected {
+                    Some(value) => assert_eq!(result?, value),
+                    None => assert!(result.is_err(), "{flag}: {output:?}, status {status}"),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn security_service_directory_replacement_after_preflight_is_rejected() -> Result<()> {
+        let f = Fixture::new()?;
+        fs::create_dir_all(f.0.path("/var/lib/light-dns/filters"))?;
+        let foreign = f.0.path("/foreign");
+        fs::create_dir(&foreign)?;
+        fs::set_permissions(&foreign, fs::Permissions::from_mode(0o755))?;
+        let before = fs::metadata(&foreign)?;
+        f.0.preflight()?;
+        fs::remove_dir(f.0.path("/var/lib/light-dns/filters"))?;
+        symlink(&foreign, f.0.path("/var/lib/light-dns/filters"))?;
+        let result = f.install(b"new").await;
+        let after = fs::metadata(&foreign)?;
+        assert_eq!(after.mode(), before.mode());
+        assert_eq!(after.uid(), before.uid());
+        assert_eq!(after.gid(), before.gid());
+        assert!(result.is_err());
+        Ok(())
+    }
+
     #[tokio::test]
     async fn initial_and_repeated_install_preserve_config_and_data() -> Result<()> {
         let f = Fixture::new()?;
@@ -667,7 +732,10 @@ esac
             calls.lines().filter(|s| s.starts_with("adduser ")).count(),
             1
         );
-        assert!(calls.contains("chown light-dns:light-dns"));
+        assert!(!calls.contains("chown "));
+        let filters = fs::metadata(f.0.path("/var/lib/light-dns/filters"))?;
+        let owner = fs::metadata(&f.0.root)?;
+        assert_eq!((filters.uid(), filters.gid()), (owner.uid(), owner.gid()));
         assert!(INIT_TEXT.contains("command_user=\"light-dns:light-dns\""));
         assert_eq!(
             fs::metadata(f.0.path("/var/lib/light-dns/filters"))?.mode() & 0o777,

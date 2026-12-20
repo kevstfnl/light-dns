@@ -34,6 +34,60 @@ async fn wait_for_hit(http: &HttpServer, count: usize) {
 }
 
 #[tokio::test]
+async fn security_remote_redirect_never_contacts_the_target() -> TestResult {
+    let directory = TestDirectory::new()?;
+    let target = HttpServer::new("redirected.test\n").await?;
+    let source = HttpServer::new("valid.test\n").await?;
+    source.redirect(302, &target.url);
+    let (mut server, address, _upstream) = start_remote(&directory, &source.url, 1, 1024).await?;
+    // Le second téléchargement prouve que le premier cycle est terminé.
+    wait_for_hit(&source, 2).await;
+    let response = udp(address, &query("redirected.test.")?).await?.0;
+    server.shutdown_gracefully().await?;
+    assert_eq!(target.hits.load(Ordering::SeqCst), 0);
+    assert_eq!(response.response_code, ResponseCode::NoError);
+    Ok(())
+}
+
+#[tokio::test]
+async fn security_redirect_preserves_the_last_valid_list_online_and_after_restart() -> TestResult {
+    let directory = TestDirectory::new()?;
+    let target = HttpServer::new("redirected.test\n").await?;
+    let source = HttpServer::new("valid.test\n").await?;
+    let (mut server, address, _upstream) = start_remote(&directory, &source.url, 1, 1024).await?;
+    wait_for_code(address, "valid.test.", ResponseCode::NXDomain).await?;
+    // Deux cycles terminés garantissent aussi la sauvegarde du premier.
+    wait_for_hit(&source, 3).await;
+    let cache_path = directory.0.join("cache/test.txt");
+    let cache = tokio::fs::read(&cache_path).await?;
+    source.set(307, "unexpected.test\n", true, 0);
+    source.redirect(307, &target.url);
+    let previous = source.hits.load(Ordering::SeqCst);
+    wait_for_hit(&source, previous + 2).await;
+    for (name, code) in [
+        ("valid.test.", ResponseCode::NXDomain),
+        ("unexpected.test.", ResponseCode::NoError),
+        ("redirected.test.", ResponseCode::NoError),
+    ] {
+        assert_eq!(udp(address, &query(name)?).await?.0.response_code, code);
+    }
+    assert_eq!(tokio::fs::read(&cache_path).await?, cache);
+    server.shutdown_gracefully().await?;
+    let previous = source.hits.load(Ordering::SeqCst);
+    let (mut restarted, address, _upstream) =
+        start_remote(&directory, &source.url, 1, 1024).await?;
+    wait_for_hit(&source, previous + 2).await;
+    assert_eq!(
+        udp(address, &query("valid.test.")?).await?.0.response_code,
+        ResponseCode::NXDomain
+    );
+    assert_eq!(target.hits.load(Ordering::SeqCst), 0);
+    assert_eq!(tokio::fs::read(cache_path).await?, cache);
+    restarted.shutdown_gracefully().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn first_start_serves_local_rules_then_activates_the_remote_list() -> TestResult {
     let directory = TestDirectory::new()?;
     let http = HttpServer::gated("remote.test\n").await?;

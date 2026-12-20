@@ -6,6 +6,7 @@ RUN apt-get update \
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
+COPY packaging/alpine/config.toml packaging/alpine/light-dns.initd ./packaging/alpine/
 RUN cargo build --release --locked
 
 FROM debian:trixie-slim AS runtime

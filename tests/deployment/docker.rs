@@ -152,6 +152,39 @@ async fn nonroot_image_serves_udp_tcp_reloads_and_stops_cleanly() -> TestResult 
         "test ! -w /etc/light-dns/config.toml && test -w /var/lib/light-dns/filters",
     ])
     .await?;
+    let status = container.cli(&["metrics", "status"]).await?;
+    assert!(status.status.success());
+    let status: toml::Table = toml::from_str(&String::from_utf8(status.stdout)?)?;
+    assert_eq!(status["enabled"].as_bool(), Some(false));
+    assert!(
+        container
+            .cli(&["metrics", "enable"])
+            .await?
+            .status
+            .success()
+    );
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let export = container.cli(&["metrics", "export"]).await?;
+        assert!(export.status.success());
+        let csv = String::from_utf8(export.stdout)?;
+        assert!(csv.starts_with("timestamp_unix_ms,elapsed_ms,pid,cpu_total_ns,"));
+        if csv.lines().count() > 1 {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "mesures Docker absentes"
+        );
+        sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        container
+            .cli(&["metrics", "disable"])
+            .await?
+            .status
+            .success()
+    );
     let udp_address = container.port("udp").await?;
     let tcp_address = container.port("tcp").await?;
     let request = query("nas.home.arpa.")?;

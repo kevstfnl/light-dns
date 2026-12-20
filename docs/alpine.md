@@ -51,6 +51,14 @@ light-dns cache clear
 
 Le démon s’exécute sous `light-dns:light-dns`, jamais root. Le binaire et le service appartiennent à root, le TOML est lisible par le service et non modifiable par lui. Les données résident dans `/var/lib/light-dns/`, le cache dans `filters/` et la socket privée dans `/run/light-dns/control.sock`. OpenRC recrée ce dernier dossier au démarrage. Les messages passent par `logger` vers le journal système.
 
+Pendant `install` et `update`, les répertoires du service sont ouverts sans suivre
+les liens symboliques, puis leurs propriétaires et permissions sont appliqués
+sur ces descripteurs. Une substitution concurrente de `filters` par un lien est
+refusée ou reste attachée au répertoire déjà ouvert ; elle ne doit pas changer
+les permissions de sa cible. Une erreur de préparation interrompt l’opération
+avant le remplacement du binaire. Les liens symboliques dans ces chemins ne sont
+pas une configuration prise en charge.
+
 Seule la capacité `CAP_NET_BIND_SERVICE` est accordée, lorsque le port configuré est inférieur au seuil privilégié du noyau. `libcap-setcap` est installé seulement si son outil est absent et nécessaire ; le système de fichiers doit accepter les capacités étendues.
 
 ## Mise à jour et rollback

@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn metrics_csv_and_toml_remain_raw_even_in_a_colored_terminal() -> io::Result<()> {
+    let output = Output {
+        terminal: true,
+        color: true,
+    };
+    for (command, body) in [
+        (Command::MetricsExport, "elapsed_ms,requests\n0,12\n"),
+        (Command::MetricsStatus, "enabled = true\n"),
+    ] {
+        assert_eq!(
+            output.render(&command, Format::Auto, body, Path::new("test.sock"))?,
+            body
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn redirected_auto_and_explicit_toml_preserve_the_complete_payload() -> io::Result<()> {
     let body = "requests = 12\nfuture_counter = 9\n[process]\npid = 42\n";
     for (terminal, format) in [
