@@ -22,6 +22,10 @@ Administration :
   cache status          Occupation, limites et compteurs du cache DNS
   cache clear           Vider le cache DNS actif
   reload                Relire le TOML et remplacer le cache DNS
+  metrics enable        Activer la collecte locale (toutes les 5 secondes)
+  metrics disable       Arrêter la collecte en conservant l'historique
+  metrics status        État de la collecte et limites (TOML)
+  metrics export        Exporter l'historique en CSV sur stdout
 
 Gestion Alpine :
   install               Installer le service (root)
@@ -57,6 +61,10 @@ pub(super) enum Command {
     CacheStatus,
     Reload,
     Stats,
+    MetricsEnable,
+    MetricsDisable,
+    MetricsStatus,
+    MetricsExport,
     Health(bool),
     Help,
     Version,
@@ -156,6 +164,10 @@ impl Arguments {
             [one] if one == "serve" => Command::Serve,
             [one] if one == "reload" => Command::Reload,
             [one] if one == "stats" => Command::Stats,
+            [one, two] if one == "metrics" && two == "enable" => Command::MetricsEnable,
+            [one, two] if one == "metrics" && two == "disable" => Command::MetricsDisable,
+            [one, two] if one == "metrics" && two == "status" => Command::MetricsStatus,
+            [one, two] if one == "metrics" && two == "export" => Command::MetricsExport,
             [one] if one == "health" => Command::Health(false),
             [one, two] if one == "health" && two == "--upstream" => Command::Health(true),
             [one, two] if one == "cache" && two == "clear" => Command::ClearCache,
@@ -179,6 +191,10 @@ impl Arguments {
                 command,
                 Command::Health(_)
                     | Command::Stats
+                    | Command::MetricsEnable
+                    | Command::MetricsDisable
+                    | Command::MetricsStatus
+                    | Command::MetricsExport
                     | Command::Reload
                     | Command::ClearCache
                     | Command::CacheStatus
@@ -312,6 +328,10 @@ mod tests {
             vec!["reload"],
             vec!["cache", "clear"],
             vec!["cache", "status"],
+            vec!["metrics", "enable"],
+            vec!["metrics", "disable"],
+            vec!["metrics", "status"],
+            vec!["metrics", "export"],
             vec!["serve"],
         ] {
             let mut words = words;

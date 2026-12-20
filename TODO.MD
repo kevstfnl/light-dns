@@ -1,5 +1,15 @@
 # Validations restantes
 
+## Tests et suivi de production — 2026-12-21
+
+- [x] Tester le chemin de résolution UID/GID utilisé en production avec une commande `id` de fixture : UID/GID numériques, espaces, zéro, sortie vide/invalide, dépassement et statut d’échec ; aucune modification des comptes hôtes.
+- [x] Borner à deux secondes l’attente de la tâche HTTP après le téléchargement et l’annuler explicitement en cas d’expiration.
+- [x] Ajouter `metrics enable/disable/status/export` sur la socket administrative existante : collecte désactivée par défaut, période nominale de cinq secondes, 720 échantillons maximum, export CSV borné à 512 Kio sur stdout. Aucun nom DNS, fichier côté serveur ou chronométrage par requête.
+- [x] Vérifier activation avant démarrage du collecteur, fenêtre bornée, valeurs manquantes, export maximal, arrêt sans publication tardive, réactivation, reload et CSV sans couleurs. Validation AMD64 : 53 tests unitaires et 126 tests d’intégration réussis, 12 ignorés par défaut ; fmt, Clippy sans avertissement et check avec lockfile réussis.
+- [x] Construire `light-dns:security-metrics-validation` en release Linux AMD64 et exécuter le test Docker étendu aux commandes de mesures ; UID non-root, lecture seule et aucune capacité conservés, UDP/TCP/reload/cache/reprise/arrêt validés.
+- [x] Ajouter et exécuter le microbenchmark `cname_allowed_costs` : cinq paires alternées, A/AAAA, 1/16 liens autorisés, 1000 masques, export CSV avec latences/CPU/RSS. Référence CNAME seule limitée au harnais ; aucune modification supplémentaire du filtrage de production. Protocole et résultats dans [maintenance](docs/maintenance.md#mesures-reproductibles).
+- [ ] Mesurer sous la charge réelle du mainteneur et exporter la fenêtre avant redémarrage ; validation Alpine AArch64/Raspberry Pi toujours manuelle. Aucun test ARM64 ni commit/push/PR effectué par l’agent.
+
 ## Sécurité — 2026-12-21, branche `security`
 
 - [x] Reproduire les trois alertes de `security-report.json` avant correction : cible CNAME bloquée uniquement pour A renvoyée, cible de redirection HTTP contactée, permissions d’un répertoire extérieur modifiées après substitution de `filters`.

@@ -125,6 +125,106 @@ fn address(response: &Message) -> String {
 }
 
 #[tokio::test]
+async fn metrics_collect_continuously_stop_export_and_survive_reload() -> TestResult {
+    let upstream = Upstream::start(answer, answer).await?;
+    let daemon = Daemon::new(upstream.address).await?;
+    let status = daemon.command(&["metrics", "status"]).await?;
+    assert!(status.status.success());
+    let status: toml::Table = toml::from_str(&String::from_utf8(status.stdout)?)?;
+    assert_eq!(status["enabled"].as_bool(), Some(false));
+    assert_eq!(status["samples"].as_integer(), Some(0));
+    assert!(
+        daemon
+            .command(&["metrics", "enable"])
+            .await?
+            .status
+            .success()
+    );
+    for _ in 0..20 {
+        assert_eq!(
+            udp(daemon.address, &query("local.test.")?)
+                .await?
+                .0
+                .answers
+                .len(),
+            1
+        );
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
+    loop {
+        let status = daemon.command(&["metrics", "status"]).await?;
+        let status: toml::Table = toml::from_str(&String::from_utf8(status.stdout)?)?;
+        if status["samples"]
+            .as_integer()
+            .is_some_and(|samples| samples >= 2)
+        {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "collecte interrompue"
+        );
+        sleep(Duration::from_millis(25)).await;
+    }
+    assert!(daemon.command(&["reload"]).await?.status.success());
+    let status = daemon.command(&["metrics", "status"]).await?;
+    let status: toml::Table = toml::from_str(&String::from_utf8(status.stdout)?)?;
+    assert_eq!(status["enabled"].as_bool(), Some(true));
+    assert!(
+        status["samples"]
+            .as_integer()
+            .is_some_and(|count| count >= 2)
+    );
+    assert!(
+        daemon
+            .command(&["metrics", "disable"])
+            .await?
+            .status
+            .success()
+    );
+    let export = daemon.command(&["metrics", "export"]).await?;
+    assert!(export.status.success());
+    let csv = String::from_utf8(export.stdout)?;
+    assert!(!csv.contains("local.test") && !csv.contains('\u{1b}'));
+    let mut lines = csv.lines();
+    let columns: Vec<_> = lines
+        .next()
+        .ok_or("en-tête CSV absent")?
+        .split(',')
+        .collect();
+    let records: Vec<Vec<_>> = lines.map(|line| line.split(',').collect()).collect();
+    assert!(records.len() >= 2);
+    assert!(records.iter().all(|row| row.len() == columns.len()));
+    let requests = columns
+        .iter()
+        .position(|name| *name == "requests")
+        .ok_or("requests absent")?;
+    assert!(records.last().ok_or("mesures absentes")?[requests].parse::<u64>()? >= 20);
+    sleep(Duration::from_millis(5100)).await;
+    assert_eq!(
+        daemon.command(&["metrics", "export"]).await?.stdout,
+        csv.as_bytes()
+    );
+    // Réactiver démarre une nouvelle fenêtre, sans remise à zéro des compteurs DNS.
+    assert!(
+        daemon
+            .command(&["metrics", "enable"])
+            .await?
+            .status
+            .success()
+    );
+    let status = daemon.command(&["metrics", "status"]).await?;
+    let status: toml::Table = toml::from_str(&String::from_utf8(status.stdout)?)?;
+    assert_eq!(status["enabled"].as_bool(), Some(true));
+    assert!(
+        status["samples"]
+            .as_integer()
+            .is_some_and(|count| count < 2)
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn cli_clears_cache_reports_stats_and_reloads_without_closing_tcp() -> TestResult {
     fn next(request: &Message) -> Message {
         let mut response = answer(request);

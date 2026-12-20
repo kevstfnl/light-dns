@@ -24,9 +24,47 @@ cargo test --locked --test integration deployment::docker -- --ignored --nocaptu
 
 Ce test crée ses propres ressources temporaires. Ne pas le lancer contre des ressources de production. Le healthcheck Compose local n’exige pas Internet ; l’état `unhealthy` ne redémarre pas à lui seul le conteneur.
 
+La collecte de production est décrite dans le [guide des mesures continues](utilisation.md#mesures-continues-en-production) : activation/désactivation par CLI, fenêtre mémoire de 720 échantillons, export CSV local. Elle conserve les compteurs existants et ne mesure aucune latence individuelle des requêtes.
+
 ## Mesures reproductibles
 
 Linux avec `/proc` et `getconf`. Construire les binaires avant de mesurer, sans build ni campagne concurrente. Les résultats restent sous `target/benchmarks/` : copier ce dossier avant un `cargo clean` pour les archiver.
+
+Pour mesurer spécifiquement le surcoût des CNAME autorisés :
+
+```sh
+cargo test --release --locked --lib cname_allowed_costs --no-run
+LIGHT_DNS_OFFLINE_DIR=target/benchmarks/cname cargo test --release --locked --lib cname_allowed_costs -- --ignored --nocapture --test-threads=1
+```
+
+Le CSV `cname-allowed.csv` compare cinq paires alternées sur 1000 masques,
+pour A/AAAA et des chaînes de 1/16 liens. `typed_and_cname` est le contrôle actuel ;
+`cname_only_reference` isole l'ancien contrôle CNAME seul sur des données permises.
+Cette référence reste uniquement dans le harnais : elle ne doit pas servir à
+désactiver le correctif. Chaque mesure réchauffe le moteur ; elle ne consulte pas
+un cache DNS réseau. Les p50/p95/p99 concernent les 1000 dernières opérations de
+chaque essai de 250 ms minimum, et non une latence DNS de bout en bout. Le CPU est
+estimé par les ticks `/proc` ; RSS et pic RSS concernent tout le processus. Aucun
+gain ni régression globale en production ne se déduit de ce seul microbenchmark.
+
+Résultat local du 2026-12-21 : Linux x86_64, Rust 1.99.1, profil release,
+base `a2a4282` avec les modifications locales de cette branche. Aucun autre
+build/test de cette campagne n’était lancé pendant les mesures. Les valeurs
+ci-dessous sont les médianes des cinq essais, en microsecondes par contrôle.
+
+| Cas autorisé | p50 référence CNAME seule | p50 actuel | p95 actuel | p99 actuel | CPU actuel estimé |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A, 1 lien | 0,710 | 1,350 | 1,400 | 1,440 | 1,397 |
+| AAAA, 1 lien | 0,710 | 1,370 | 1,420 | 1,450 | 1,397 |
+| A, 16 liens | 17,420 | 28,340 | 29,060 | 30,210 | 27,778 |
+| AAAA, 16 liens | 17,400 | 28,320 | 29,029 | 30,640 | 28,889 |
+
+Sur ce corpus, le p50 augmente de 90–93 % pour un lien, et d’environ 63 % pour
+16 liens. Le surcoût absolu est de 0,64–0,66 µs et 10,9 µs respectivement.
+La RSS du processus est restée à 19684 Kio pendant ces mesures ; cela ne
+constitue pas une mesure isolée de la mémoire par requête. Le double contrôle
+de sécurité est conservé. Aucune mesure ARM64/Raspberry Pi ni de latence réseau
+complète n’est déduite de ces résultats.
 
 ```bash
 cargo build --release --locked

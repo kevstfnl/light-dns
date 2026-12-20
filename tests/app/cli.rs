@@ -20,6 +20,9 @@ fn help_usage_errors_and_unavailable_daemon_are_reported_without_config() -> Tes
         vec!["--unknown"],
         vec!["--config"],
         vec!["--socket"],
+        vec!["metrics"],
+        vec!["metrics", "unknown"],
+        vec!["metrics", "export", "--format", "table"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_light-dns"))
             .current_dir(&directory.0)

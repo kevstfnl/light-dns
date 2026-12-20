@@ -26,7 +26,7 @@ async fn security_redirect_statuses_are_errors_even_with_valid_list_bodies() -> 
             let response = format!(
                 "HTTP/1.1 {status} Redirect\r\nLocation: {location}\r\nContent-Length: 13\r\nConnection: close\r\n\r\nblocked.test\n"
             );
-            let serve = tokio::spawn(async move {
+            let mut serve = tokio::spawn(async move {
                 let (mut stream, _) = source.accept().await?;
                 let mut headers = Vec::new();
                 while headers.len() < 8192 && !headers.ends_with(b"\r\n\r\n") {
@@ -35,7 +35,17 @@ async fn security_redirect_statuses_are_errors_even_with_valid_list_bodies() -> 
                 stream.write_all(response.as_bytes()).await
             });
             let result = fetch(&client, &source_url, 1024).await;
-            serve.await??;
+            match tokio::time::timeout(std::time::Duration::from_secs(2), &mut serve).await {
+                Ok(result) => result??,
+                Err(_) => {
+                    serve.abort();
+                    let _ = serve.await;
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "fixture HTTP expirée",
+                    ));
+                }
+            }
             assert!(result.is_err(), "{status} {location}");
             assert!(
                 matches!(target.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock),

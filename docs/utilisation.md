@@ -68,6 +68,57 @@ light-dns cache clear
 
 La socket est sélectionnée comme pour `stats` ; `--socket CHEMIN` reste prioritaire. Sous Docker : `docker compose exec light-dns light-dns cache status`. Disponible depuis v0.2.0-beta.3.
 
+## Mesures continues en production
+
+```sh
+light-dns metrics enable
+light-dns metrics status
+light-dns metrics export > metrics.csv
+light-dns metrics disable
+light-dns metrics export > metrics-final.csv
+```
+
+La collecte est désactivée au démarrage. `enable` prend un premier échantillon
+puis poursuit environ toutes les cinq secondes ; cette période s'ajoute au temps
+de lecture des mesures. Les 720 derniers échantillons restent en mémoire, soit
+environ une heure. Les plus anciens sont remplacés. Aucune écriture disque n'est
+effectuée par le serveur ; les redirections des exemples créent les fichiers
+CSV sur la machine du client CLI. Aucun nom DNS ni adresse client n'est collecté.
+
+`disable` arrête les nouveaux échantillons et conserve l'historique pour export.
+Une nouvelle activation après arrêt commence une fenêtre vide. Répéter `enable`
+pendant une collecte active conserve la fenêtre. Un `reload` conserve la collecte
+et son historique ; un redémarrage du démon les perd et désactive la collecte.
+Les compteurs DNS restent cumulés depuis le démarrage, même après réactivation.
+
+`status` retourne du TOML : activation, période nominale, capacité, nombre
+d'échantillons, erreurs de mesure et échantillons évincés. `export` retourne
+toujours du CSV brut, même en terminal ; les deux commandes n'utilisent pas
+`--format`. L'export est possible pendant la collecte et reflète un instantané
+de la fenêtre. Il est borné à 512 Kio et utilise la même socket privée que les
+autres commandes administratives. Pour viser explicitement OpenRC, ajouter
+`--socket /run/light-dns/control.sock` ; sous Docker, utiliser par exemple
+`docker compose exec -T light-dns light-dns metrics export > metrics.csv`.
+
+Le CSV contient l'horodatage Unix en millisecondes, le temps monotone depuis
+l'activation (`elapsed_ms`), le PID, le CPU cumulé du processus en nanosecondes,
+RSS/pic RSS en octets, les threads, les compteurs DNS/upstream et l'état du cache.
+CPU et mémoire nécessitent Linux et `/proc`. Les valeurs indisponibles sont des
+cellules vides, jamais des zéros inventés ; `measurement_error = 1` signale un
+échantillon incomplet. Une collecte expirée après deux secondes augmente le
+compteur d'erreurs sans ajouter de ligne. Ces lectures ne sont pas atomiques ;
+la résolution du CPU dépend des ticks du noyau malgré la conversion en nanosecondes.
+
+Entre deux lignes d'une même activation, calculer le débit avec
+`1000 × Δrequests / Δelapsed_ms`, et l'utilisation CPU avec
+`100 × Δcpu_total_ns / (1 000 000 × Δelapsed_ms)` : 100 % représente un cœur,
+plus de 100 % est possible avec plusieurs threads. Ne pas mélanger des sessions
+ou PID différents et exclure les champs manquants ou intervalles nuls.
+Cette collecte lit les compteurs existants et `/proc` hors du chemin des
+requêtes ; elle ne mesure pas leur latence p50/p95/p99. Son propre coût fait
+partie du CPU du processus. Les latences CNAME sont mesurées séparément par le
+[harnais de maintenance](maintenance.md#mesures-reproductibles).
+
 ## Affichage et diagnostic
 
 Les titres sont colorés en terminal, les succès en vert et les points à vérifier
@@ -99,10 +150,11 @@ les requêtes admissibles au cache. Sans dénominateur, le résultat est indispo
 
 Le nouveau tableau TOML `[process]` contient `pid`, `version`, `os`, `arch`, et,
 sous Linux quand `/proc/self/status` est lisible, `rss_bytes`, `peak_rss_bytes`,
-`data_bytes` et `threads`. Il décrit le **serveur interrogé**, pas le client CLI.
+`data_bytes`, `threads` et `cpu_total_ns` (CPU cumulé utilisateur + système).
+Il décrit le **serveur interrogé**, pas le client CLI.
 Les champs mémoire sont en octets ; le tableau humain présente aussi Kio/Mio/Gio.
-La lecture est effectuée uniquement lors de `stats`, sans surveillance automatique
-ni travail supplémentaire pour les requêtes DNS. Les mesures absentes sont
+La lecture est effectuée lors de `stats` ou par la collecte `metrics` explicitement
+activée, sans travail supplémentaire pour les requêtes DNS. Les mesures absentes sont
 omises du TOML et `measurement_error` explique une collecte indisponible ou
 incomplète ; elles ne sont jamais remplacées par zéro.
 

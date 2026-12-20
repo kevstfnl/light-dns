@@ -1,5 +1,7 @@
 # Correctifs de sécurité — non publiés
 
+- Tests renforcés sur les sorties UID/GID et les attentes des fixtures HTTP ; harnais comparatif des chaînes CNAME autorisées avec export CSV.
+- Suivi de production activable par `metrics enable`, arrêté par `metrics disable`, consultable avec `metrics status` et exportable par `metrics export`. Échantillonnage CPU/mémoire/compteurs toutes les cinq secondes environ, 720 échantillons en mémoire ; aucune collecte de noms DNS ni chronométrage par requête.
 - Code Scanning #1 : préparation des répertoires possédés par le service via descripteurs, sans suivi de liens symboliques ; changements de propriétaire et permissions via les API sûres de `rustix`.
 - Code Scanning #3 : contrôle des cibles CNAME avec le type de la question et CNAME, sur réponses fraîches comme en cache.
 - Code Scanning #2 : refus de toutes les redirections de listes HTTP(S), corps 3xx compris. Les sources doivent configurer leur URL finale ; le dernier index valide reste actif en cas d’échec.

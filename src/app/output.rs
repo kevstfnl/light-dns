@@ -67,6 +67,9 @@ impl Output {
         body: &str,
         socket: &Path,
     ) -> io::Result<String> {
+        if matches!(command, Command::MetricsExport | Command::MetricsStatus) {
+            return Ok(body.to_owned());
+        }
         let structured = matches!(command, Command::Stats | Command::CacheStatus);
         if structured && (format == Format::Toml || (format == Format::Auto && !self.terminal)) {
             return Ok(body.to_owned());

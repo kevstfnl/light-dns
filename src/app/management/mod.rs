@@ -289,21 +289,22 @@ impl System {
                 rustix::fs::Gid::from_raw(metadata.gid()),
             ));
         }
-        let id = |flag| -> Result<u32> {
-            let output = self.output("id", &[flag, "light-dns"])?;
-            if !output.status.success() {
-                return Err("Identité du compte light-dns indisponible".into());
-            }
-            let value = String::from_utf8(output.stdout)?.trim().parse::<u32>()?;
-            if value == 0 {
-                return Err("Identité root refusée pour les données du service".into());
-            }
-            Ok(value)
-        };
         Ok((
-            rustix::fs::Uid::from_raw(id("-u")?),
-            rustix::fs::Gid::from_raw(id("-g")?),
+            rustix::fs::Uid::from_raw(self.service_id("-u")?),
+            rustix::fs::Gid::from_raw(self.service_id("-g")?),
         ))
+    }
+
+    fn service_id(&self, flag: &str) -> Result<u32> {
+        let output = self.output("id", &[flag, "light-dns"])?;
+        if !output.status.success() {
+            return Err("Identité du compte light-dns indisponible".into());
+        }
+        let value = String::from_utf8(output.stdout)?.trim().parse::<u32>()?;
+        if value == 0 {
+            return Err("Identité root refusée pour les données du service".into());
+        }
+        Ok(value)
     }
 
     fn capability(&self, binary: &Path) -> Result<()> {
@@ -654,6 +655,38 @@ esac
         async fn install(&self, binary: &[u8]) -> Result<()> {
             self.0.install(binary, INIT_TEXT.as_bytes()).await
         }
+    }
+
+    #[test]
+    fn service_ids_use_the_real_command_path_and_reject_invalid_outputs() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let command = fixture.0.root.join("tools/id");
+        for flag in ["-u", "-g"] {
+            for (output, status, expected) in [
+                ("101", 0, Some(101)),
+                ("  65432  ", 0, Some(65432)),
+                ("0", 0, None),
+                ("", 0, None),
+                ("light-dns", 0, None),
+                ("-1", 0, None),
+                ("4294967296", 0, None),
+                ("101 102", 0, None),
+                ("101", 1, None),
+            ] {
+                fs::write(
+                    &command,
+                    format!(
+                        "#!/bin/sh\n[ \"$*\" = '{flag} light-dns' ] || exit 99\nprintf '%s\\n' '{output}'\nexit {status}\n"
+                    ),
+                )?;
+                let result = fixture.0.service_id(flag);
+                match expected {
+                    Some(value) => assert_eq!(result?, value),
+                    None => assert!(result.is_err(), "{flag}: {output:?}, status {status}"),
+                }
+            }
+        }
+        Ok(())
     }
 
     #[tokio::test]

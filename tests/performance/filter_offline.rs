@@ -231,6 +231,75 @@ fn filtering_costs() -> Result {
     offline::output("filtering-offline", &csv)
 }
 
+/// Cas autorisés : force les deux évaluations sans court-circuit de blocage.
+/// La référence CNAME seule reproduit le coût de l'ancien contrôle uniquement
+/// sur ces fixtures autorisées ; elle ne constitue pas un mode de production.
+#[test]
+#[ignore = "Linux release CNAME allowed-chain comparison, five alternating pairs"]
+fn cname_allowed_costs() -> Result {
+    let mut text = String::new();
+    for id in 0..1000 {
+        writeln!(text, "||ad{id}*.example^$dnstype=TXT")?;
+    }
+    let index = FilterIndex::compile(
+        &[FilterList {
+            text,
+            allow: false,
+            allow_dnsrewrite: false,
+        }],
+        &[],
+    )?;
+    let mut csv = offline::HEADER.to_owned();
+    for links in [1, 16] {
+        let name = Name::from_ascii("alias.example.")?;
+        let mut response = Message::query();
+        let mut current = name.clone();
+        for id in 0..links {
+            let target = Name::from_ascii(format!("ad{id}x.example."))?;
+            response.answers.push(hickory_proto::rr::Record::from_rdata(
+                current,
+                60,
+                RData::CNAME(hickory_proto::rr::rdata::CNAME(target.clone())),
+            ));
+            current = target;
+        }
+        for kind in [RecordType::A, RecordType::AAAA] {
+            assert_eq!(index.blocks_cname(&name, kind, &response, false), Ok(false));
+            assert_eq!(
+                index.blocks_cname(&name, RecordType::CNAME, &response, false),
+                Ok(false)
+            );
+            for trial in 0..5 {
+                for typed in if trial % 2 == 0 {
+                    [false, true]
+                } else {
+                    [true, false]
+                } {
+                    offline::measure(
+                        &mut csv,
+                        &format!("allowed_{kind}_{links}_links"),
+                        if typed {
+                            "typed_and_cname"
+                        } else {
+                            "cname_only_reference"
+                        },
+                        trial,
+                        || {
+                            index.blocks_cname(
+                                black_box(&name),
+                                if typed { kind } else { RecordType::CNAME },
+                                black_box(&response),
+                                false,
+                            )
+                        },
+                    )?;
+                }
+            }
+        }
+    }
+    offline::output("cname-allowed", &csv)
+}
+
 // Isolate only the simple ancestor walk. Advanced rules never use this candidate.
 fn simple_lookup(index: &FilterIndex, name: &Name, candidate: bool) -> Option<Action> {
     let mut strongest = if candidate {
