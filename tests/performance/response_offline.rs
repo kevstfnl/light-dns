@@ -97,7 +97,7 @@ fn fixture(
     let data = match case {
         "aaaa" => RData::AAAA(AAAA("2001:db8::1".parse()?)),
         "cname" => RData::CNAME(CNAME(Name::from_ascii("target.example.")?)),
-        "unknown" => RData::TXT(TXT::new(vec!["fallback".into()])),
+        "unknown" => RData::TXT(TXT::try_new(std::iter::once(b"fallback".as_slice()))?),
         _ => RData::A(A("192.0.2.1".parse()?)),
     };
     response.answers = (0..count)

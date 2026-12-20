@@ -136,8 +136,14 @@ fn masks_keep_priorities_conditions_rewrites_and_cnames_without_captures() -> Re
                 "ad1.example.",
             )?)),
         ));
-        assert_eq!(index.blocks_cname(&name, &response, false), Ok(true));
-        assert_eq!(index.blocks_cname(&name, &response, true), Ok(false));
+        assert_eq!(
+            index.blocks_cname(&name, RecordType::A, &response, false),
+            Ok(true)
+        );
+        assert_eq!(
+            index.blocks_cname(&name, RecordType::A, &response, true),
+            Ok(false)
+        );
     }
     Ok(())
 }

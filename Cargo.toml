@@ -5,25 +5,28 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
-arc-swap = "1.9.3"
+arc-swap = "1.9.5"
 async-trait = "0.1.92"
-globset = "0.4.21"
-regex-automata = "0.4.18"
-hickory-proto = "0.26.3"
-hickory-server = { version = "0.26.3", default-features = false, features = ["resolver"] }
+globset = "0.4.22"
+regex-automata = "0.4.19"
+hickory-proto = "0.26.4"
+hickory-server = { version = "0.26.4", default-features = false, features = ["resolver"] }
 moka = { version = "0.12.16", default-features = false, features = ["future"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 semver = "1.0.28"
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "net", "time", "io-util", "sync", "signal", "fs"] }
-toml = "1.2.1"
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter", "ansi"] }
+tokio = { version = "1.55.0", default-features = false, features = ["rt-multi-thread", "macros", "net", "time", "io-util", "sync", "signal", "fs"] }
+toml = "1.2.3"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "env-filter", "ansi"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
 
 [dev-dependencies]
-tokio = { version = "1.54.1", default-features = false, features = ["test-util"] }
+tokio = { version = "1.55.0", default-features = false, features = ["test-util"] }
 
 [profile.release]
 opt-level = 3

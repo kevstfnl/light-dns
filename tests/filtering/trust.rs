@@ -1,6 +1,6 @@
 //! Tests internes sans socket : la politique est vérifiable même sans réseau.
 use super::{
-    SharedFilters, Updater, download,
+    SharedFilters, Updater,
     index::{Decision, FilterIndex, FilterList},
     parser,
 };
@@ -217,25 +217,5 @@ async fn programmatic_sources_also_require_https_for_trust() -> Result {
         ..FilteringConfig::default()
     };
     assert!(Updater::prepare(config, snapshot).await.is_err());
-    Ok(())
-}
-
-#[test]
-fn redirects_keep_https_trust_and_are_bounded() -> Result {
-    let https = reqwest::Url::parse("https://lists.test/list")?;
-    let http = reqwest::Url::parse("http://lists.test/list")?;
-    assert!(download::redirect_error(&https, std::slice::from_ref(&http)).is_none());
-    assert!(download::redirect_error(&http, std::slice::from_ref(&https)).is_some());
-    assert!(download::redirect_error(&http, &[https.clone(), http.clone()]).is_some());
-    assert!(
-        download::redirect_error(&https, &[https.clone(), https.clone(), https.clone()]).is_some()
-    );
-    for url in [
-        "file:///tmp/list",
-        "ftp://lists.test/list",
-        "https://user:password@lists.test/list",
-    ] {
-        assert!(download::redirect_error(&reqwest::Url::parse(url)?, &[]).is_some());
-    }
     Ok(())
 }

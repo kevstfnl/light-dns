@@ -299,6 +299,7 @@ impl FilterIndex {
     pub(crate) fn blocks_cname(
         &self,
         name: &Name,
+        kind: RecordType,
         response: &Message,
         allowed: bool,
     ) -> Result<bool, ()> {
@@ -331,7 +332,11 @@ impl FilterIndex {
             if seen.len() == 16 || target == name || seen.contains(&target) {
                 return Err(());
             }
-            if !allowed && matches!(self.decide(target, RecordType::CNAME), Decision::Block) {
+            if !allowed
+                && (matches!(self.decide(target, kind), Decision::Block)
+                    || (kind != RecordType::CNAME
+                        && matches!(self.decide(target, RecordType::CNAME), Decision::Block)))
+            {
                 return Ok(true);
             }
             seen.push(target);

@@ -20,6 +20,19 @@ Le cache DNS est actif par défaut. Le filtrage télécharge par défaut les lis
 
 Les rewrites exacts sont prioritaires. Un wildcard réserve sa zone locale sans forwarding, même en cas de panne des upstreams ; il ne fournit pas d’adresse à son apex. Les réécritures des listes distantes sont interdites par défaut ; `allow_dnsrewrite = true` accorde cette confiance explicitement à une source HTTPS.
 
+Les URL des listes doivent désigner leur destination finale : les redirections
+HTTP(S) sont refusées, même vers le même hôte. Une réponse 3xx conserve la dernière
+liste valide ; sans cache, les autres filtres et le service DNS restent actifs.
+Pour migrer une source qui redirige, vérifier sa destination puis modifier son URL
+dans le TOML et lancer explicitement `reload`. Les sources HTTP(S) internes
+configurées directement restent autorisées ; ce contrôle n'est pas une restriction
+générale des destinations réseau ni une protection contre le rebinding DNS.
+
+Dans une réponse upstream ou en cache, chaque cible de la chaîne CNAME liée à la
+question est contrôlée pour le type demandé (A, AAAA, etc.) ainsi que pour CNAME.
+Les exceptions et priorités restent évaluées dans chaque contexte ; une exception
+explicite sur le nom interrogé conserve son effet sur la chaîne.
+
 ## Administration
 
 Depuis v0.2.0-beta.3, la CLI sélectionne la socket ainsi : `--socket` explicite, sinon `light-dns.sock` dans le dossier courant si présente, sinon `/run/light-dns/control.sock` si présente. Sans socket présente, le chemin local reste le défaut. Une erreur sur la socket choisie ne provoque aucun essai sur une autre instance.

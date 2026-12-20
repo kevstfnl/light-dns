@@ -166,7 +166,7 @@ impl Handler {
             }
             let filters = &current_filters;
             {
-                match filters.blocks_cname(query.name(), &response, allowed) {
+                match filters.blocks_cname(query.name(), query.query_type(), &response, allowed) {
                     Ok(true) => return self.blocked(request, true),
                     Err(()) => return error_response(request, ResponseCode::ServFail),
                     Ok(false) => {}
@@ -188,14 +188,23 @@ impl Handler {
                     Decision::Block => return self.blocked(request, true),
                     Decision::Allow => {
                         if filters
-                            .blocks_cname(info.query.original().name(), &response, true)
+                            .blocks_cname(
+                                info.query.original().name(),
+                                info.query.original().query_type(),
+                                &response,
+                                true,
+                            )
                             .is_err()
                         {
                             return error_response(request, ResponseCode::ServFail);
                         }
                     }
-                    _ => match filters.blocks_cname(info.query.original().name(), &response, false)
-                    {
+                    _ => match filters.blocks_cname(
+                        info.query.original().name(),
+                        info.query.original().query_type(),
+                        &response,
+                        false,
+                    ) {
                         Ok(true) => return self.blocked(request, true),
                         Err(()) => return error_response(request, ResponseCode::ServFail),
                         Ok(false) => {}

@@ -1,3 +1,12 @@
+# Correctifs de sécurité — non publiés
+
+- Code Scanning #1 : préparation des répertoires possédés par le service via descripteurs, sans suivi de liens symboliques ; changements de propriétaire et permissions via les API sûres de `rustix`.
+- Code Scanning #3 : contrôle des cibles CNAME avec le type de la question et CNAME, sur réponses fraîches comme en cache.
+- Code Scanning #2 : refus de toutes les redirections de listes HTTP(S), corps 3xx compris. Les sources doivent configurer leur URL finale ; le dernier index valide reste actif en cas d’échec.
+- Dépendances mises à jour, dont `serde_json` 1.0.157 et `url` 2.5.9 pour les avis RustSec détectés, Hickory 0.26.4 et Tokio 1.55.0. Ajout de `rustix` 1.1.6 sur Unix ; interdiction du code `unsafe` conservée.
+- Tests de non-régression locaux AMD64 pour les trois alertes. La validation Alpine AArch64/Raspberry Pi reste à effectuer par le mainteneur avant déploiement.
+- Build Docker : ajout au contexte de compilation des deux fichiers Alpine embarqués par `include_str!`, manquants auparavant. Le runtime conserve son utilisateur non privilégié et son port local par défaut.
+
 # light-dns v0.2.0-beta.4
 
 Bêta publique pour Alpine Linux AArch64 (installation sys, OpenRC).

@@ -16,6 +16,7 @@ struct Response {
     body: String,
     length: bool,
     delay: u64,
+    location: Option<String>,
 }
 
 pub(crate) struct HttpServer {
@@ -43,6 +44,7 @@ impl HttpServer {
             body: body.into(),
             length: true,
             delay: 0,
+            location: None,
         }));
         let hits = Arc::new(AtomicUsize::new(0));
         let response = state.clone();
@@ -71,8 +73,11 @@ impl HttpServer {
                 } else {
                     String::new()
                 };
+                let location = response
+                    .location
+                    .map_or_else(String::new, |url| format!("Location: {url}\r\n"));
                 let bytes = format!(
-                    "HTTP/1.1 {} Test\r\n{length}Connection: close\r\n\r\n{}",
+                    "HTTP/1.1 {} Test\r\n{length}{location}Connection: close\r\n\r\n{}",
                     response.status, response.body
                 );
                 let _ = stream.write_all(bytes.as_bytes()).await;
@@ -97,7 +102,14 @@ impl HttpServer {
             body: body.into(),
             length,
             delay,
+            location: None,
         };
+    }
+
+    pub fn redirect(&self, status: u16, location: &str) {
+        let mut response = self.state.lock().unwrap();
+        response.status = status;
+        response.location = Some(location.into());
     }
 }
 

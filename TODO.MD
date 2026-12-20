@@ -1,5 +1,18 @@
 # Validations restantes
 
+## Sécurité — 2026-12-21, branche `security`
+
+- [x] Reproduire les trois alertes de `security-report.json` avant correction : cible CNAME bloquée uniquement pour A renvoyée, cible de redirection HTTP contactée, permissions d’un répertoire extérieur modifiées après substitution de `filters`.
+- [x] Corriger #1 par ouvertures relatives sans suivi de liens et changements de propriétaire/permissions sur descripteurs (`rustix`) ; vérifier les substitutions après précontrôle et après ouverture, chaque composant et les objets non répertoires sur fixtures AMD64 sans root.
+- [x] Corriger #3 pour le type demandé et CNAME ; vérifier A/AAAA, chaînes désordonnées, exceptions, exclusions de types, UDP/TCP, cache et mise à jour des filtres.
+- [x] Corriger #2 en refusant toutes les redirections de listes et les corps 3xx ; vérifier 301/302/303/307/308, destinations relatives/IPv4/IPv6, absence de contact de la cible et conservation des listes en mémoire/disque après redémarrage.
+- [x] Mettre à jour les dépendances approuvées, dont `serde_json` 1.0.157 et `url` 2.5.9. Comparaison OSV des 230 paquets du lockfile : aucun avis retourné après mise à jour (quatre avis avant correction).
+- [x] Validation Rust AMD64 : 46 tests unitaires et 125 tests d’intégration réussis, 11 ignorés par défaut ; doctests, fmt, Clippy `--all-targets` sans avertissement et check `--all-targets` avec lockfile réussis. Premier passage : erreur intermittente `AlreadyExists` dans `reload_replaces_filtering_and_cache_settings`, absente lors du test isolé et de la relance complète des tests d’intégration.
+- [x] Construire `light-dns:security-validation` avec le Dockerfile en Linux AMD64 et `cargo build --release --locked` ; corriger l’absence des deux fichiers Alpine embarqués dans le contexte Docker. Test Docker existant exécuté séparément avec succès : UID non-root, racine en lecture seule, aucune capacité, UDP/TCP, reload, cache persistant, crash/reprise et arrêt propre.
+- [ ] Retester manuellement sur l’installation du mainteneur, notamment Alpine AArch64/Raspberry Pi ; commit/push/PR laissés au mainteneur. Aucun test ARM64 effectué ni aucune publication réalisée.
+
+## Validations précédentes
+
 - [x] Diagnostiquer l’absence de release après `ca36ce0` : CI GitHub 43658186492 réussie (`check`/`build`), publication ignorée car push sur `main` sans nouveau tag. Préparer v0.2.0-beta.4 (Cargo/lockfile/bootstrap/exemples/notes synchronisés) et expliciter le déclencheur dans le résumé du build. Validation locale : 163 tests réussis, 11 ignorés ; fmt, Clippy, check, build release, ShellCheck et actionlint réussis.
 - [ ] Après autorisation explicite du mainteneur, committer et pousser v0.2.0-beta.4 et son nouveau tag, suivre la publication puis vérifier les téléchargements publics. Aucun tag existant déplacé et aucune release publiée modifiée.
 
@@ -16,7 +29,7 @@
 - [ ] Mesurer première panne, sondes et reprise avec upstreams retardés/congestionnés ; conserver le timeout par défaut tant que ces mesures manquent.
 - [ ] Mesurer le démon et les pics de reload avec un corpus réel, puis confirmer les compromis mémoire du cache pré-parsé.
 - [ ] Revalider le conteneur Linux AMD64 et les runners/cache/publication sur l’instance Forgejo cible.
-- [ ] Terminer l’audit des dépendances verrouillées avec un outil et une base de vulnérabilités disponibles.
+- [x] Comparer les dépendances verrouillées à une base de vulnérabilités disponible : interrogation OSV des 230 paquets après mises à jour sur la branche `security`, sans avis retourné. Cette vérification porte sur les avis connus de la base consultée.
 - [ ] Faire valider **manuellement par le mainteneur** ARM64, Alpine Linux et Raspberry Pi avant le déploiement réel.
 
 Procédures : [maintenance](docs/maintenance.md), [installation et validation Alpine](docs/alpine.md). La bêta publique est autorisée après CI ; la validation physique Raspberry Pi reste manuelle et non effectuée.

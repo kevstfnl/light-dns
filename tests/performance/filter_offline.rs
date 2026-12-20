@@ -219,10 +219,13 @@ fn filtering_costs() -> Result {
             "block50000.example.",
         )?)),
     ));
-    assert_eq!(index.blocks_cname(&name, &response, false), Ok(true));
+    assert_eq!(
+        index.blocks_cname(&name, RecordType::A, &response, false),
+        Ok(true)
+    );
     for trial in 0..5 {
         offline::measure(&mut csv, "cname", "current", trial, || {
-            index.blocks_cname(&name, &response, false)
+            index.blocks_cname(&name, RecordType::A, &response, false)
         })?;
     }
     offline::output("filtering-offline", &csv)
