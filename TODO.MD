@@ -1,5 +1,14 @@
 # Validations restantes
 
+## Publication v0.2.0-beta.5 — 2026-12-21
+
+- [x] Confirmer le merge de la PR #1 dans `main` (`6a0ef38`) et sa CI réussie (run 50697529195).
+- [x] Synchroniser Cargo/lockfile, bootstrap et exemples de téléchargement sur beta.5 ; préparer les notes de sécurité, migration des URL finales et commandes de mesures.
+- [x] Valider beta.5 localement : 53 tests unitaires et 126 tests d’intégration réussis, fmt/Clippy sans avertissement/check avec lockfile et build release AMD64 réussis. Quota disque temporaire résolu par nettoyage des anciens fichiers de compilation ; échec intermittent `AlreadyExists` d’une fixture de contrôle absent à la relance complète de l’intégration.
+- [ ] Publier la préversion via un nouveau tag après validation locale et suivre tous les jobs GitHub, sans déplacer de tag existant.
+- [ ] Vérifier anonymement les cinq assets, leurs SHA-256, le contenu de l’archive et la sélection de beta.5 par `update --check`.
+- [ ] Validation matérielle Alpine AArch64/Raspberry Pi par le mainteneur ; aucun binaire ARM exécuté par l’agent.
+
 ## Tests et suivi de production — 2026-12-21
 
 - [x] Tester le chemin de résolution UID/GID utilisé en production avec une commande `id` de fixture : UID/GID numériques, espaces, zéro, sortie vide/invalide, dépassement et statut d’échec ; aucune modification des comptes hôtes.
@@ -24,7 +33,7 @@
 ## Validations précédentes
 
 - [x] Diagnostiquer l’absence de release après `ca36ce0` : CI GitHub 43658186492 réussie (`check`/`build`), publication ignorée car push sur `main` sans nouveau tag. Préparer v0.2.0-beta.4 (Cargo/lockfile/bootstrap/exemples/notes synchronisés) et expliciter le déclencheur dans le résumé du build. Validation locale : 163 tests réussis, 11 ignorés ; fmt, Clippy, check, build release, ShellCheck et actionlint réussis.
-- [ ] Après autorisation explicite du mainteneur, committer et pousser v0.2.0-beta.4 et son nouveau tag, suivre la publication puis vérifier les téléchargements publics. Aucun tag existant déplacé et aucune release publiée modifiée.
+- [x] v0.2.0-beta.4 publiée le 2026-11-15 : tag existant et préversion publique confirmés lors de la préparation de beta.5. Aucun tag existant déplacé et aucune release publiée modifiée.
 
 - [x] Améliorer la CLI : tableaux en terminal, couleurs désactivables, TOML conservé en redirection, diagnostics mémoire/PID/threads du serveur et avertissements sur les compteurs cumulés. Vérification en pseudo-terminal (NO_COLOR, --no-color, TERM=dumb, TOML sans ANSI) et 163 tests réussis, 11 ignorés ; fmt, Clippy, check et build release verrouillés validés. Voir [utilisation](docs/utilisation.md#affichage-et-diagnostic).
 

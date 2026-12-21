@@ -139,7 +139,7 @@ sh scripts/setup-release-tools.sh "$PWD/target/release-tools"
 export PATH="$PWD/target/release-tools/cargo-zigbuild:$PWD/target/release-tools/zig:$PWD/target/release-tools/cmake/bin:$PATH"
 RUSTUP_TOOLCHAIN=1.99.1 RUSTFLAGS=-Dwarnings cargo zigbuild --release --locked --target aarch64-unknown-linux-musl --target x86_64-unknown-linux-musl
 cargo test --locked --test integration alpine_openrc -- --ignored
-sh scripts/package-release.sh v0.2.0-beta.4
+sh scripts/package-release.sh v0.2.0-beta.5
 cargo test --locked --test integration packaging::
 shellcheck packaging/alpine/bootstrap.sh packaging/alpine/install.sh scripts/setup-release-tools.sh scripts/package-release.sh
 sh -n packaging/alpine/light-dns.initd

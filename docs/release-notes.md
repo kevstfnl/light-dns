@@ -1,26 +1,55 @@
-# Correctifs de sécurité — non publiés
+# light-dns v0.2.0-beta.5
 
-- Tests renforcés sur les sorties UID/GID et les attentes des fixtures HTTP ; harnais comparatif des chaînes CNAME autorisées avec export CSV.
-- Suivi de production activable par `metrics enable`, arrêté par `metrics disable`, consultable avec `metrics status` et exportable par `metrics export`. Échantillonnage CPU/mémoire/compteurs toutes les cinq secondes environ, 720 échantillons en mémoire ; aucune collecte de noms DNS ni chronométrage par requête.
-- Code Scanning #1 : préparation des répertoires possédés par le service via descripteurs, sans suivi de liens symboliques ; changements de propriétaire et permissions via les API sûres de `rustix`.
-- Code Scanning #3 : contrôle des cibles CNAME avec le type de la question et CNAME, sur réponses fraîches comme en cache.
-- Code Scanning #2 : refus de toutes les redirections de listes HTTP(S), corps 3xx compris. Les sources doivent configurer leur URL finale ; le dernier index valide reste actif en cas d’échec.
-- Dépendances mises à jour, dont `serde_json` 1.0.157 et `url` 2.5.9 pour les avis RustSec détectés, Hickory 0.26.4 et Tokio 1.55.0. Ajout de `rustix` 1.1.6 sur Unix ; interdiction du code `unsafe` conservée.
-- Tests de non-régression locaux AMD64 pour les trois alertes. La validation Alpine AArch64/Raspberry Pi reste à effectuer par le mainteneur avant déploiement.
-- Build Docker : ajout au contexte de compilation des deux fichiers Alpine embarqués par `include_str!`, manquants auparavant. Le runtime conserve son utilisateur non privilégié et son port local par défaut.
+Préversion de sécurité avec suivi local des mesures de production.
 
-# light-dns v0.2.0-beta.4
+- **Répertoires du service** : correction d’une course pendant `install`/`update` qui pouvait permettre à un compte `light-dns` compromis de faire modifier les permissions d’une cible privilégiée. Ouvertures par descripteurs sans suivi de liens symboliques, puis changements de propriétaire et permissions sur les descripteurs ouverts.
+- **Filtrage CNAME** : les cibles liées à la question sont contrôlées pour le type DNS demandé (A, AAAA, etc.) et pour CNAME, sur réponses fraîches comme en cache. Cela ferme le contournement des règles `$dnstype` via un alias.
+- **Téléchargement des listes** : toutes les redirections HTTP(S) sont refusées avant de contacter leur destination ; les corps 3xx sont également rejetés. Une source compromise ne peut plus imposer une autre destination par redirection.
+- **Mesures de production** : nouvelles commandes `metrics enable`, `metrics disable`, `metrics status` et `metrics export`. CPU, mémoire et compteurs DNS/upstream sont échantillonnés environ toutes les cinq secondes ; les 720 derniers échantillons restent en mémoire et s’exportent en CSV. Aucun nom DNS ni chronométrage par requête ; collecte désactivée au démarrage.
+- **Dépendances** : mises à jour incluant `serde_json` 1.0.157 et `url` 2.5.9 pour les avis RustSec identifiés, Hickory 0.26.4 et Tokio 1.55.0. Ajout des API sûres de `rustix` sur Unix ; interdiction du code `unsafe` conservée.
+- **Fiabilité et packaging** : tests UID/GID et fixtures HTTP renforcés, microbenchmark CNAME reproductible avec export CSV, et correction des fichiers manquants dans le contexte du build Docker. Runtime Docker non privilégié conservé.
 
-Bêta publique pour Alpine Linux AArch64 (installation sys, OpenRC).
+## Mise à jour
 
-- Correction de la consommation mémoire du filtrage multi-motifs : suppression des captures inutilisées dans `regex-automata`, qui pouvaient provoquer des caches PikeVM de plusieurs Gio après des recherches variées. Les règles, exceptions, priorités, conditions, réécritures et contrôles CNAME sont conservés.
-- CLI plus lisible : tableaux et couleurs en terminal pour les statistiques et le cache, aide réorganisée, confirmations et erreurs contextualisées. `--format table`, `--format toml`, `--no-color` et `NO_COLOR` permettent de choisir l’affichage ; les sorties redirigées restent en TOML pour les scripts.
-- Diagnostics du processus serveur dans `stats` : PID, version, système, architecture et, sous Linux si disponibles, RSS actuelle, pic RSS, VmData et threads. Les avertissements distinguent les erreurs cumulées d’une panne actuelle et le poids du cache de la mémoire totale.
-- Tests mémoire, concurrence et libération des générations ; harnais de comparaison DNS et protocole de vérification sur Raspberry Pi documentés dans `docs/filter-memory.md`.
-- Configuration TOML, cache DNS, fonctionnement UDP/TCP et IPv4/IPv6, installation et mécanisme de mise à jour/rollback conservés. Aucune dépendance ajoutée.
+Depuis une version bêta précédente, lancer en root :
 
-Depuis une bêta précédente, lancer en root `light-dns update`, puis `light-dns health`, `light-dns stats` et `light-dns cache status`.
+```sh
+light-dns update
+light-dns health
+light-dns stats
+light-dns cache status
+```
 
-Mesures locales AMD64 sur corpus synthétique : cache regex après 100000 recherches ramené de 2,55 Gio à 3,30 Mio, pic RSS du harnais avec rechargements ramené de 2,62 Gio à environ 78 Mio. Les comparaisons DNS isolées ont traité 16 millions de requêtes sans erreur. Les campagnes complètes restent limitées par des échecs EDNS/TCP reproduits aussi sur la référence ; aucun correctif DNS extérieur au problème mémoire n’est inclus.
+Les listes doivent désormais utiliser leur **URL finale**, même si leur ancienne
+redirection restait sur le même hôte. Vérifier la destination, modifier le TOML
+puis lancer `light-dns reload`. Un téléchargement refusé conserve la dernière
+liste valide ; sans cache, les autres filtres et le service DNS restent actifs.
+Les sources internes configurées directement restent autorisées : ce correctif
+ne constitue pas un filtrage général des sorties réseau.
 
-Assets : binaire musl statique AArch64, archive manuelle, bootstrap, service OpenRC et SHA256SUMS. Le workflow vérifie les tests automatiques et le service OpenRC sur AMD64 avant publication. La compilation croisée ne valide pas l’exécution sur ARM64, Alpine ou Raspberry Pi physique. La confirmation du correctif sur les listes exactes de l’incident et le test matériel prolongé restent à effectuer par le mainteneur.
+Pour collecter puis exporter les mesures :
+
+```sh
+light-dns metrics enable
+light-dns metrics status
+light-dns metrics disable
+light-dns metrics export > metrics.csv
+```
+
+L’arrêt conserve l’historique ; une réactivation le vide. Un reload conserve la
+collecte, mais un redémarrage la désactive et perd l’historique. Voir le
+[guide des mesures](https://github.com/kevstfnl/light-dns/blob/v0.2.0-beta.5/docs/utilisation.md#mesures-continues-en-production).
+
+## Validation et limites
+
+Les validations locales AMD64 couvrent UDP/TCP, IPv4/IPv6, cache, reload,
+régressions de sécurité, collecte et conteneur non privilégié. Le workflow
+vérifie aussi OpenRC sur Alpine AMD64 avant publication et construit le binaire
+AArch64 sans l’exécuter. Cette préversion ne revendique aucune validation
+Alpine AArch64 ou Raspberry Pi physique ; celle-ci reste réservée au mainteneur.
+
+Le microbenchmark synthétique mesure environ 1,35–1,37 µs p50 pour un contrôle
+CNAME autorisé d’un lien, et 28,3 µs pour 16 liens. Le double contrôle entraîne
+un surcoût mesuré ; ces chiffres ne représentent pas la latence DNS de bout en
+bout. Protocole et résultats détaillés dans le
+[guide de maintenance](https://github.com/kevstfnl/light-dns/blob/v0.2.0-beta.5/docs/maintenance.md#mesures-reproductibles).
